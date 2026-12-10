@@ -106,3 +106,29 @@ func TestInbox462(t *testing.T) {
 		t.Errorf("%+v", j)
 	}
 }
+
+// Review follow-up F3: a row whose fixed build no read binary of that KB
+// carries never clears a file, even when the same build number was read on
+// another Windows build.
+func TestInferredRowsDoNotClear(t *testing.T) {
+	for _, c := range []struct {
+		build int
+		ver   string
+	}{
+		{19044, "4.8.4813.0"}, {19045, "4.8.4813.0"}, {19044, "4.8.9366.0"}, {19045, "4.8.9366.0"},
+		{28000, "4.8.9366.0"}, {28000, "4.8.9400.0"},
+	} {
+		if j := Judge(v(c.ver), c.build, false); j.Status != Unknown || !strings.Contains(j.Reason, "not confirmed") {
+			t.Errorf("%d %s: %+v", c.build, c.ver, j)
+		}
+	}
+	// The rows an image of the same KB confirmed still clear.
+	for _, c := range []struct {
+		build int
+		ver   string
+	}{{14393, "4.7.4152.0"}, {14393, "4.8.4813.0"}, {17763, "4.8.4813.0"}, {20348, "4.8.4813.0"}, {20348, "4.8.9366.0"}, {26100, "4.8.9366.0"}} {
+		if j := Judge(v(c.ver), c.build, false); j.Status != Fixed {
+			t.Errorf("%d %s: %+v", c.build, c.ver, j)
+		}
+	}
+}

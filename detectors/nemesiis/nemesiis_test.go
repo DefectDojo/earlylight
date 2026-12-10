@@ -136,7 +136,8 @@ func TestVerdicts(t *testing.T) {
 		{"no kernel32, fixed number", "4.8.4813.0", "", engine.Unknown, "Windows build was not read"},
 		{"unknown build", "4.8.4813.0", "10.0.30000.1", engine.Unknown, "not one this detector knows"},
 		{"2022 line without a row", "4.7.4152.0", "10.0.20348.4000", engine.Unknown, "lists no .NET Framework 4.6.2-4.7.2 update"},
-		{"Windows 10 22H2 files", "4.8.4813.0", "10.0.19041.6000", engine.Fixed, "KB5137288"},
+		{"Windows 10 22H2 files", "4.8.4813.0", "10.0.19041.6000", engine.Unknown, "not confirmed"},
+		{"Windows 10 22H2 files, unpatched", "4.8.4805.0", "10.0.19041.6000", engine.Vulnerable, "KB5137288"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

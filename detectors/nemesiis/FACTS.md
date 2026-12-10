@@ -22,9 +22,11 @@ something a source states. Nothing here was learned by running Windows.
 
 ## Fixed builds (MSRC CVRF "FixedBuild", security updates of 2026-12-08; lead)
 
-The last column says whether System.Web.dll in an updated Microsoft image carries exactly that number (see the
-image rows below). A row not confirmed there is still judged vulnerable below the number, but a file at or past
-it is **unknown**, never fixed.
+The last column says whether a System.Web.dll installed by **that same KB** was read and carries exactly that
+number (the image rows below). Only such a row clears a file. A row confirmed only by inference (the same build
+number read under another KB on another Windows build) is still judged vulnerable below the number, but a file
+at or past it is **unknown**, never fixed: a cleared verdict needs evidence, and .NET Framework servicing builds
+being shared across Windows builds is a pattern, not a source.
 
 | Product | Windows | KB | FixedBuild | System.Web.dll carries it |
 | --- | --- | --- | --- | --- |
@@ -32,14 +34,14 @@ it is **unknown**, never fixed.
 | .NET 4.8 | Windows 10 1607, Server 2016 | KB5137295 | 4.8.4813.0 | **yes** (ltsc2016 4.8 layer) |
 | .NET 3.5 + 4.7.2 | Windows 10 1809, Server 2019 (17763) | KB5137290 | 2.0.50727.9077 and 4.7.4152.0 | 4.7.4152.0: **yes** (ltsc2019 OS layer). 3.5: not confirmed |
 | .NET 3.5 + 4.8 | Windows 10 1809, Server 2019 | KB5137289 | 2.0.50727.9077 and 4.8.4813.0 | 4.8.4813.0: **yes** (ltsc2019 4.8 layer) |
-| .NET 3.5 + 4.8 | Windows 10 21H2/22H2 (19044/19045) | KB5137288 | 2.0.50727.9192 and 4.8.4813.0 | 4.8.4813.0: same build of the same branch as on 2016, 2019 and 2022 (**inferred**) |
+| .NET 3.5 + 4.8 | Windows 10 21H2/22H2 (19044/19045) | KB5137288 | 2.0.50727.9192 and 4.8.4813.0 | 4.8.4813.0: **not confirmed** (the same number is read under other KBs on 2016, 2019 and 2022; no Windows 10 binary of this KB read): at or past it is unknown |
 | .NET 3.5 + 4.8 | Server 2022 (20348) | KB5137287 | 2.0.50727.9192 and 4.8.4813.0 | 4.8.4813.0: **yes** (ltsc2022 OS update layer read here) |
-| .NET 3.5 + 4.8.1 | Windows 10 21H2/22H2 | KB5137285 | 2.0.50727.9192 and 4.8.9366.0 | 4.8.9366.0: same build as on 2022 and 2025 (**inferred**) |
+| .NET 3.5 + 4.8.1 | Windows 10 21H2/22H2 | KB5137285 | 2.0.50727.9192 and 4.8.9366.0 | 4.8.9366.0: **not confirmed** (the same number is read under other KBs on 2022 and 2025; no Windows 10 binary of this KB read): at or past it is unknown |
 | .NET 3.5 + 4.8.1 | Server 2022 | KB5137284 | 2.0.50727.9192 and 4.8.9366.0 | 4.8.9366.0: **yes** (ltsc2022 4.8.1 image) |
-| .NET 3.5 + 4.8.1 | Windows 11 24H2/25H2, Server 2025 (26100/26200) | KB5137282 | 2.0.50727.9192 and 4.8.9366.0 | 4.8.9366.0: **yes** (ltsc2025 OS layer) |
+| .NET 3.5 + 4.8.1 | Windows 11 24H2/25H2, Server 2025 (26100/26200) | KB5137282 | 2.0.50727.9192 and 4.8.9366.0 | 4.8.9366.0: **yes** (ltsc2025 OS layer, this KB's file). 25H2 (26200) gets the same KB per the CVRF, so its row is confirmed by the same read binary |
 | .NET 3.5 + 4.8.1 | Windows 11 26H2 | KB5137299 | 2.0.50727.9192 and 4.8.10011.0 | not in the detector's table: the build number of 26H2 was not established; a 4.8.10xxx file on an unknown build is unknown |
 | .NET 3.5 | Windows 11 26H1 | KB5138063 | 2.0.50727.9192 | not confirmed |
-| .NET 4.8.1 | Windows 11 26H1 | KB5137297 | 4.8.9366.0 | same build as on 2022 and 2025 (**inferred**); the detector files 26H1 under build 28000, which is **not confirmed** (see Open) |
+| .NET 4.8.1 | Windows 11 26H1 | KB5137297 | 4.8.9366.0 | **not confirmed** (no binary of this KB read; the same number on 2022 and 2025 is not evidence): at or past it is unknown. The detector files 26H1 under build 28000, which is also **not confirmed** (see Open) |
 | Not in the CVRF | Server 2012 (9200), 2012 R2 / 8.1 (9600), 2008/2008 R2, Windows 10 1507 to 21H1, Windows 11 21H2 to 23H2, the retired Server semi-annual channel | none | none | Searchlight reports 2012 to 2025 affected: **vulnerable, no public fix** (ESU builds not listed), never "not affected" |
 
 ## What the images hold (read here, 2026-12-10)
@@ -111,4 +113,6 @@ each copy read with the detector's own reader. A layer listed later replaces the
   confirmed: no 3.5 image after the fix exists. A 3.5 runtime below the number is vulnerable; at or past it, unknown.
 - The Windows 11 26H1 and 26H2 build numbers. 26H1 is filed under 28000 (from the previous worker, unconfirmed);
   26H2 is not in the table.
-- The KB file-information CSVs (support.microsoft.com) would confirm the client rows and 3.5; the host cannot reach them.
+- The KB file-information CSVs (support.microsoft.com) would confirm the client rows (Windows 10 KB5137288 and
+  KB5137285, Windows 11 26H1 KB5137297) and 3.5; the host cannot reach them. Until then those rows never clear a
+  file: at or past the fixed build is unknown.

@@ -86,10 +86,11 @@ type OS struct {
 type Fix struct {
 	KB    string
 	Build pe.Version // FixedBuild, which is System.Web.dll's FileVersion
-	// Confirmed is true when System.Web.dll in an updated Microsoft image
-	// carries exactly this version (FACTS.md), or the same build of the
-	// same branch was confirmed on another Windows build. A version at or
-	// past an unconfirmed build is not cleared.
+	// Confirmed is true only when a System.Web.dll installed by this same
+	// KB was read and carries exactly this version (an updated Microsoft
+	// image, FACTS.md). The same build number seen under another KB on
+	// another Windows build does not confirm a row: a cleared verdict needs
+	// evidence. A version at or past an unconfirmed build is unknown.
 	Confirmed bool
 }
 
@@ -124,18 +125,20 @@ var Builds = map[int]*OS{
 	26200: win11("Windows 11 25H2", 26200),
 	28000: {Build: 28000, Names: "Windows 11 26H1", Fixes: map[Line]Fix{
 		CLR2:   {KB: "KB5138063", Build: v("2.0.50727.9192")},
-		Net481: {KB: "KB5137297", Build: v("4.8.9366.0"), Confirmed: true},
+		Net481: {KB: "KB5137297", Build: v("4.8.9366.0")},
 	}},
 }
 
 func win10(name string, b int) *OS {
 	return &OS{Build: b, Names: name, Fixes: map[Line]Fix{
 		CLR2:   {KB: "KB5137288 (with 4.8) or KB5137285 (with 4.8.1)", Build: v("2.0.50727.9192")},
-		Net48:  {KB: "KB5137288", Build: v("4.8.4813.0"), Confirmed: true},
-		Net481: {KB: "KB5137285", Build: v("4.8.9366.0"), Confirmed: true},
+		Net48:  {KB: "KB5137288", Build: v("4.8.4813.0")},
+		Net481: {KB: "KB5137285", Build: v("4.8.9366.0")},
 	}}
 }
 
+// win11 is a build KB5137282 updates. Its 4.8.1 row is confirmed by the
+// ltsc2025 image, whose OS update layer is that KB's System.Web.dll.
 func win11(name string, b int) *OS {
 	return &OS{Build: b, Names: name, Fixes: map[Line]Fix{
 		CLR2:   {KB: "KB5137282", Build: v("2.0.50727.9192")},
