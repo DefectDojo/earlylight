@@ -300,19 +300,22 @@ func FileBuild(b int) (int, string) {
 }
 
 // ImageTag is the first fixed dated tag of the official .NET Framework
-// images for a line on a Windows build, "" when there is none.
-func ImageTag(l Line, build int) string {
+// images for a line on a Windows build, "" when there is none, and the
+// line that tag carries. That line can be newer than l: no fixed image of
+// 4.6.2 to 4.7.2 or of 4.8 on Server 2022 is published, so the tag is then
+// an in-place framework upgrade, to be offered only as a proposal.
+func ImageTag(l Line, build int) (string, Line) {
 	switch {
 	case build == 14393 && (l == Net48 || l == Net47):
-		return "4.8-" + FixedTagDate + "-windowsservercore-ltsc2016"
+		return "4.8-" + FixedTagDate + "-windowsservercore-ltsc2016", Net48
 	case build == 17763 && (l == Net48 || l == Net47):
-		return "4.8-" + FixedTagDate + "-windowsservercore-ltsc2019"
+		return "4.8-" + FixedTagDate + "-windowsservercore-ltsc2019", Net48
 	case build == 20348 && (l == Net48 || l == Net481):
-		return "4.8.1-" + FixedTagDate + "-windowsservercore-ltsc2022"
+		return "4.8.1-" + FixedTagDate + "-windowsservercore-ltsc2022", Net481
 	case build == 26100 && l == Net481:
-		return "4.8.1-" + FixedTagDate + "-windowsservercore-ltsc2025"
+		return "4.8.1-" + FixedTagDate + "-windowsservercore-ltsc2025", Net481
 	}
-	return ""
+	return "", ""
 }
 
 // FixedTagDate is the date part of the first fixed dated image tags;

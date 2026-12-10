@@ -72,7 +72,21 @@ func TestOSBuild(t *testing.T) {
 }
 
 func TestImageTag(t *testing.T) {
-	if ImageTag(Net48, 17763) != "4.8-20261208-windowsservercore-ltsc2019" || ImageTag(Net481, 26100) != "4.8.1-20261208-windowsservercore-ltsc2025" || ImageTag(CLR2, 17763) != "" {
-		t.Fatal("image tags")
+	for _, c := range []struct {
+		l     Line
+		build int
+		tag   string
+		line  Line
+	}{
+		{Net48, 17763, "4.8-20261208-windowsservercore-ltsc2019", Net48},
+		{Net47, 17763, "4.8-20261208-windowsservercore-ltsc2019", Net48},
+		{Net47, 14393, "4.8-20261208-windowsservercore-ltsc2016", Net48},
+		{Net48, 20348, "4.8.1-20261208-windowsservercore-ltsc2022", Net481},
+		{Net481, 26100, "4.8.1-20261208-windowsservercore-ltsc2025", Net481},
+		{CLR2, 17763, "", ""},
+	} {
+		if tag, l := ImageTag(c.l, c.build); tag != c.tag || l != c.line {
+			t.Errorf("%s on %d: %q %q", c.l, c.build, tag, l)
+		}
 	}
 }

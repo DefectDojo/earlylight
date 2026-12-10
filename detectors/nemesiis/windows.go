@@ -219,8 +219,10 @@ func (s *scan) judgeRuntime(w *system, clr string, files []*peFile, build int, l
 		v = engine.Fixed
 	}
 	if fix != "" && s.kind == engine.Image {
-		if tag := knowledge.ImageTag(line, build); tag != "" {
+		if tag, tagLine := knowledge.ImageTag(line, build); tag != "" && tagLine == line {
 			fix += "; for an image built on mcr.microsoft.com/dotnet/framework, rebuild on the " + tag + " tag (aspnet, runtime or sdk, as before) or a later dated tag"
+		} else if tag != "" {
+			fix += "; no fixed mcr.microsoft.com/dotnet/framework image of .NET Framework " + string(line) + " is published for this Windows build. Proposal (not applied): " + tag + " (aspnet, runtime or sdk, as before), the dated .NET Framework " + string(tagLine) + " image of the same Windows LTSC; it upgrades the framework in place (" + string(line) + " to " + string(tagLine) + "), so test the application on it first"
 		} else if clr == clr2 {
 			fix += "; the 3.5 images were last updated in September 2025, so an image needs the update installed in its own build"
 		}
