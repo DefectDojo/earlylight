@@ -33,9 +33,29 @@ type WebConfig struct {
 	// External names an appSettings file or configSource the switch may be
 	// set in, which was not read.
 	External string
-	// Cleared is set when appSettings starts with <clear/>, which drops
-	// what a parent configuration set.
+	// Cleared is set when appSettings has <clear/>, which drops what a
+	// parent configuration set.
 	Cleared bool
+	// Reset is set when a <clear/> or a <remove> of the switch's key
+	// drops a parent's value and nothing in this file sets it after.
+	Reset bool
+	// Bad is a switch value that is neither true nor false.
+	Bad string
+}
+
+// Merge applies a child configuration's switch over its parent's value:
+// machine.config, then the root web.config, then the site's, then the
+// application's.
+func Merge(parent Tri, child *WebConfig) Tri {
+	switch {
+	case child == nil:
+		return parent
+	case child.Switch != Unset:
+		return child.Switch
+	case child.Reset:
+		return Unset
+	}
+	return parent
 }
 
 // ParseWebConfig reads a web.config (or the framework's root web.config).
@@ -64,10 +84,10 @@ func ParseWebConfig(data []byte) (*WebConfig, error) {
 			for _, x := range as.Children {
 				switch x.Name {
 				case "clear":
-					w.Switch, w.Cleared = Unset, true
+					w.Switch, w.Cleared, w.Reset = Unset, true, true
 				case "remove":
-					if strings.EqualFold(x.Attrs["key"], SwitchKey) {
-						w.Switch = Unset
+					if strings.EqualFold(strings.TrimSpace(x.Attrs["key"]), SwitchKey) {
+						w.Switch, w.Reset = Unset, true
 					}
 				case "add":
 					if strings.EqualFold(strings.TrimSpace(x.Attrs["key"]), SwitchKey) {
@@ -77,7 +97,10 @@ func ParseWebConfig(data []byte) (*WebConfig, error) {
 						case "false":
 							w.Switch = Off
 						default:
-							w.Switch = Unset
+							// Neither true nor false: what the
+							// runtime makes of it is not decided
+							// here.
+							w.Switch, w.Bad = Unset, x.Attrs["value"]
 						}
 					}
 				}

@@ -258,6 +258,11 @@ func Judge(ver pe.Version, build int, prerelease bool) Judgement {
 		j.Reason = fmt.Sprintf("System.Web.dll %s is older than %s, the fixed build of .NET Framework %s on %s (%s)", ver, fix.Build, line, os.Names, fix.KB)
 		return j
 	}
+	if branch(ver) != branch(fix.Build) {
+		j.Status = Unknown
+		j.Reason = fmt.Sprintf("System.Web.dll %s is past %s, the fixed build of .NET Framework %s on %s, but from another servicing branch, so whether it carries the fix is not known", ver, fix.Build, line, os.Names)
+		return j
+	}
 	if !fix.Confirmed {
 		j.Status = Unknown
 		j.Reason = fmt.Sprintf("System.Web.dll %s is at or past %s, the CVRF fixed build of .NET Framework %s on %s, but that the file carries this build number was not confirmed against an updated image", ver, fix.Build, line, os.Names)
@@ -267,6 +272,73 @@ func Judge(ver pe.Version, build int, prerelease bool) Judgement {
 	j.Reason = fmt.Sprintf("System.Web.dll %s is at or past %s, the fixed build of .NET Framework %s on %s (%s)", ver, fix.Build, line, os.Names, fix.KB)
 	j.Fix = ""
 	return j
+}
+
+// branch is a version's servicing branch: .NET Framework numbers builds
+// of one branch within one thousand (4.8.4xxx, 4.8.9xxx, 4.8.10xxx), and
+// the 3.5 runtime within the last part (2.0.50727.8xxx, .9xxx).
+func branch(v pe.Version) [3]uint16 {
+	if v[0] == 2 {
+		return [3]uint16{v[0], v[1], v[3] / 1000}
+	}
+	return [3]uint16{v[0], v[1], v[2] / 1000}
+}
+
+// FileBuild maps the build a system file's version reports to the build
+// whose fixes apply. Windows 10 2004 to 22H2 share one set of files
+// (10.0.19041.x), as do Windows 11 24H2 and 25H2 (10.0.26100.x) and 22H2
+// and 23H2 (10.0.22621.x): the CVRF lists the same update for each of
+// those that it lists at all.
+func FileBuild(b int) (int, string) {
+	switch b {
+	case 19041:
+		return 19045, "Windows 10 2004 to 22H2 (their files report build 19041; the December 2026 update is published for 21H2 and 22H2 only)"
+	case 26100:
+		return 26100, "Windows 11 24H2 or 25H2, or Windows Server 2025 (files report build 26100)"
+	}
+	return b, OSName(b)
+}
+
+// ImageTag is the first fixed dated tag of the official .NET Framework
+// images for a line on a Windows build, "" when there is none.
+func ImageTag(l Line, build int) string {
+	switch {
+	case build == 14393 && (l == Net48 || l == Net47):
+		return "4.8-" + FixedTagDate + "-windowsservercore-ltsc2016"
+	case build == 17763 && (l == Net48 || l == Net47):
+		return "4.8-" + FixedTagDate + "-windowsservercore-ltsc2019"
+	case build == 20348 && (l == Net48 || l == Net481):
+		return "4.8.1-" + FixedTagDate + "-windowsservercore-ltsc2022"
+	case build == 26100 && l == Net481:
+		return "4.8.1-" + FixedTagDate + "-windowsservercore-ltsc2025"
+	}
+	return ""
+}
+
+// FixedTagDate is the date part of the first fixed dated image tags;
+// LastVulnerableTagDate the release before it.
+const (
+	FixedTagDate          = "20261208"
+	LastVulnerableTagDate = "20261013"
+)
+
+// Check reports data that contradicts itself.
+func Check() error {
+	for b, os := range Builds {
+		if os.Build != b {
+			return fmt.Errorf("knowledge: build %d filed under %d", os.Build, b)
+		}
+		if _, dup := NoFix[b]; dup {
+			return fmt.Errorf("knowledge: build %d both fixed and without a fix", b)
+		}
+		for l, f := range os.Fixes {
+			got, ok := LineOf(f.Build)
+			if !ok || got != l || f.KB == "" {
+				return fmt.Errorf("knowledge: fix %s for %s on %d is not of that line", f.Build, l, b)
+			}
+		}
+	}
+	return nil
 }
 
 // OSBuild reads the build number from an image's os.version
