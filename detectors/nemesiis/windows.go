@@ -312,10 +312,12 @@ func (s *scan) aggregate(w *system, clr string, copies []copyVerdict, gacRead bo
 	return path, knowledge.Fixed, copies[best].j.Reason, "", line
 }
 
-// runtimeDirs are the directories that hold a runtime's System.Web.dll
-// copies.
+// runtimeDirs are the places a runtime's System.Web.dll copies are: the
+// two Framework files and the GAC directories of System.Web (which hold
+// nothing else). Other files beside them are not the verdict's concern: a
+// Windows image leaves many unrelated hard links unsettled.
 func runtimeDirs(root, clr string) []string {
-	out := []string{root + "/windows/microsoft.net/framework/" + clr, root + "/windows/microsoft.net/framework64/" + clr}
+	out := []string{root + "/windows/microsoft.net/framework/" + clr + "/system.web.dll", root + "/windows/microsoft.net/framework64/" + clr + "/system.web.dll"}
 	if clr == clr4 {
 		return append(out, root+"/windows/microsoft.net/assembly/gac_32/system.web", root+"/windows/microsoft.net/assembly/gac_64/system.web")
 	}

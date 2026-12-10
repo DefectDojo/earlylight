@@ -1,0 +1,1 @@
+FROM mcr.microsoft.com/dotnet/framework/aspnet@sha256:71a1e2ff6649c10b46664f811f3bb0987377d48d254cc5ab7d2e507b41b0f4e7

@@ -1,0 +1,4 @@
+FROM mcr.microsoft.com/dotnet/framework/sdk:4.8.1-20261110-windowsservercore-ltsc2022 AS build
+RUN msbuild /p:Configuration=Release
+FROM mcr.microsoft.com/dotnet/framework/aspnet:4.8.1-20261013-windowsservercore-ltsc2022
+COPY --from=build /app /inetpub/wwwroot

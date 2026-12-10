@@ -1,0 +1,2 @@
+ARG FW_TAG
+FROM mcr.microsoft.com/dotnet/framework/aspnet:${FW_TAG}

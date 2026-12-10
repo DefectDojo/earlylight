@@ -267,3 +267,31 @@ func TestUnreadGAC(t *testing.T) {
 		t.Fatalf("%s %q", f.Verdict, f.Reason)
 	}
 }
+
+func TestUnreadNeighbour(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	for name, c := range map[string]struct {
+		file string
+		want engine.Verdict
+	}{
+		"unrelated file beside System.Web.dll": {fw64 + "Accessibility.dll", engine.Fixed},
+		"the Framework copy of System.Web.dll": {fw64 + "System.Web.dll", engine.Unknown},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := base("4.8.4813.0", "10.0.17763.1")
+			m[c.file] = []byte("MZ")
+			dir := write(t, m)
+			p := filepath.Join(dir, filepath.FromSlash(c.file))
+			if err := os.Chmod(p, 0); err != nil {
+				t.Fatal(err)
+			}
+			defer os.Chmod(p, 0o644)
+			f := only(t, engine.ScanFS([]engine.Detector{&nemesiis.Detector{}}, dir, engine.Options{AsRoot: true}))
+			if f.Verdict != c.want {
+				t.Fatalf("%s %q", f.Verdict, f.Reason)
+			}
+		})
+	}
+}

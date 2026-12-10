@@ -1,0 +1,7 @@
+- hosts: iis
+  tasks:
+    - name: ASP.NET 4.x
+      ansible.windows.win_feature:
+        name:
+          - Web-Server
+          - Web-Asp-Net45

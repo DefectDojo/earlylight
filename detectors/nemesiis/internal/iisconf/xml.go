@@ -119,7 +119,9 @@ func Parse(data []byte) (*Element, error) {
 			}
 			stack = stack[:len(stack)-1]
 		case xml.Directive:
-			if bytes.Contains(bytes.ToUpper(t), []byte("ENTITY")) {
+			// IIS configuration has no use for a DTD: any DOCTYPE or
+			// entity declaration is refused, never expanded or fetched.
+			if u := bytes.ToUpper(t); bytes.Contains(u, []byte("ENTITY")) || bytes.Contains(u, []byte("DOCTYPE")) {
 				return nil, ErrUnparsable
 			}
 		}
