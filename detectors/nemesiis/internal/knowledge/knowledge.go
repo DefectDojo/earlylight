@@ -28,10 +28,12 @@ type Line string
 const (
 	// CLR2 is .NET Framework 2.0 to 3.5 (System.Web.dll 2.0.50727.x).
 	CLR2 Line = "3.5"
-	// Legacy4 is 4.0 to 4.6.1 (System.Web.dll 4.0.30319.x, 4.6.0 to 4.6.1x):
-	// out of support, no fix.
+	// Legacy4 is 4.0 to 4.6.1 (System.Web.dll 4.0.30319.x, 4.6.81 to
+	// 4.6.1585): out of support, no fix.
 	Legacy4 Line = "4.0-4.6.1"
-	// Net47 is 4.6.2 to 4.7.2, serviced as 4.7.x builds.
+	// Net47 is 4.6.2 to 4.7.2, serviced as 4.7.x builds. 4.6.2 starts at
+	// 4.6.1586, the build Windows 10 1607 and Server 2016 ship inbox
+	// (4.6.1590 elsewhere).
 	Net47 Line = "4.6.2-4.7.2"
 	// Net48 is 4.8 (4.8.3761 to 4.8.8999).
 	Net48 Line = "4.8"
@@ -47,8 +49,9 @@ func LineOf(v pe.Version) (Line, bool) {
 		return CLR2, true
 	case v[0] == 4 && v[1] == 0 && v[2] == 30319:
 		return Legacy4, true
-	case v[0] == 4 && v[1] == 6 && v[2] < 1590:
-		// 4.6, 4.6.1: 4.6.81 to 4.6.15xx.
+	case v[0] == 4 && v[1] == 6 && v[2] < 1586:
+		// 4.6, 4.6.1: 4.6.81 to 4.6.10xx, and 4.6.2 previews below the
+		// 1607 inbox build 4.6.1586.
 		return Legacy4, true
 	case v[0] == 4 && (v[1] == 6 || v[1] == 7):
 		return Net47, true

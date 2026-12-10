@@ -1,6 +1,7 @@
 package knowledge
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/DefectDojo/earlylight/detectors/nemesiis/internal/pe"
@@ -14,7 +15,7 @@ func TestCheck(t *testing.T) {
 
 func TestLineOf(t *testing.T) {
 	for s, want := range map[string]Line{
-		"2.0.50727.9192": CLR2, "4.0.30319.42000": Legacy4, "4.6.1590.0": Net47, "4.6.1586.0": Legacy4,
+		"2.0.50727.9192": CLR2, "4.0.30319.42000": Legacy4, "4.6.1590.0": Net47, "4.6.1586.0": Net47, "4.6.1585.0": Legacy4,
 		"4.7.4152.0": Net47, "4.7.3062.0": Net47, "4.8.3761.0": Net48, "4.8.4813.0": Net48, "4.8.8999.0": Net48,
 		"4.8.9000.0": Net481, "4.8.9366.0": Net481, "4.8.10011.0": Net481,
 	} {
@@ -88,5 +89,20 @@ func TestImageTag(t *testing.T) {
 		if tag, l := ImageTag(c.l, c.build); tag != c.tag || l != c.line {
 			t.Errorf("%s on %d: %q %q", c.l, c.build, tag, l)
 		}
+	}
+}
+
+// Review follow-up F2: the 4.6.2 that Windows 10 1607 / Server 2016 ship
+// inbox (4.6.1586) is the 4.6.2-4.7.2 line, judged on KB5134786, not the
+// out-of-support 4.0-4.6.1 line.
+func TestInbox462(t *testing.T) {
+	for s, want := range map[string]Line{"4.6.1055.0": Legacy4, "4.6.1087.0": Legacy4, "4.6.1585.0": Legacy4, "4.6.1586.0": Net47, "4.6.1590.0": Net47, "4.7.4152.0": Net47} {
+		if got, ok := LineOf(v(s)); !ok || got != want {
+			t.Errorf("%s: %q", s, got)
+		}
+	}
+	j := Judge(v("4.6.1586.0"), 14393, false)
+	if j.Status != Vulnerable || j.Line != Net47 || !strings.Contains(j.Fix, "KB5134786") {
+		t.Errorf("%+v", j)
 	}
 }
