@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/google/go-containerregistry/pkg/authn"
@@ -35,6 +36,9 @@ type Opened struct {
 	Entrypoint, Cmd []string
 	// WorkingDir is the configuration's working directory ("" is /).
 	WorkingDir string
+	// OSVersion is the configuration's os.version ("10.0.17763.9623" for
+	// a Windows image, usually empty for Linux).
+	OSVersion string
 }
 
 // Open resolves ref and returns the image's flattened filesystem.
@@ -60,6 +64,7 @@ func opened(img v1.Image) (*Opened, error) {
 		o.Command = append(append([]string(nil), cf.Config.Entrypoint...), cf.Config.Cmd...)
 		o.Entrypoint, o.Cmd = cf.Config.Entrypoint, cf.Config.Cmd
 		o.WorkingDir = cf.Config.WorkingDir
+		o.OSVersion = cf.OSVersion
 		if cf.OS != "" {
 			o.Platform = cf.OS + "/" + cf.Architecture
 			if cf.Variant != "" {
@@ -169,5 +174,20 @@ func loadRemoteCtx(ctx context.Context, ref, platform string, rt http.RoundTripp
 		}
 		opts = append(opts, remote.WithPlatform(*p))
 	}
-	return remote.Image(r, opts...)
+	img, err := remote.Image(r, opts...)
+	if err != nil {
+		return nil, err
+	}
+	if dir := os.Getenv(LayerCacheEnv); dir != "" {
+		img = &cachedImage{Image: img, dir: dir}
+	}
+	return img, nil
 }
+
+// LayerCacheEnv names a directory that keeps every registry layer read, by
+// digest, so a second scan of the same image reads the layers from disk:
+// for multi-gigabyte Windows images in tests and parity runs. Each layer is
+// checked against its digest as it is read from the registry and kept only
+// when read whole and matching; what is in the directory is trusted, so
+// point it only at a directory no one else writes.
+const LayerCacheEnv = "EARLYLIGHT_LAYER_CACHE"

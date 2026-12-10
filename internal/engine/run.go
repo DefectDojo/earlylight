@@ -139,6 +139,7 @@ type targetCtx struct {
 	env       []string
 	cmd       []string
 	workdir   string
+	osVersion string
 	symlinks  map[string]string // absolute path -> target as written
 	hardlinks map[string]string // absolute path -> absolute path it names
 }
@@ -166,6 +167,9 @@ func (c *targetCtx) Command() []string    { return c.cmd }
 
 // WorkingDir is the image configuration's working directory.
 func (c *targetCtx) WorkingDir() string { return c.workdir }
+
+// OSVersion is the image configuration's os.version.
+func (c *targetCtx) OSVersion() string { return c.osVersion }
 func (c *targetCtx) Aliases(p string) []string {
 	out := []string{p}
 	seen := map[string]bool{p: true}
@@ -833,6 +837,7 @@ func ScanImage(dets []Detector, ref string, opts Options) *Target {
 		}
 		rc, t.Digest, t.Platform, w.ctx.env = o.FS, o.Digest, o.Platform, o.Env
 		w.ctx.workdir = o.WorkingDir
+		w.ctx.osVersion = o.OSVersion
 		unresolved = o.Unresolved
 		w.ctx.cmd = opts.Override.Apply(o.Entrypoint, o.Cmd)
 	}
