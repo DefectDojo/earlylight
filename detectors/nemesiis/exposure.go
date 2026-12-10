@@ -214,8 +214,9 @@ func (s *scan) webConfig(lp string) (*iisconf.WebConfig, string) {
 }
 
 // app decides one application's legacy path handling: an appSettings
-// switch (machine.config, root web.config, the site's and the
-// application's web.config, in that order) wins over Aspnet.config's
+// switch (machine.config, root web.config, then the web.config of every
+// URL level from the site root down to the application, in that order)
+// wins over Aspnet.config's
 // AppContextSwitchOverrides, which wins over the default the httpRuntime
 // targetFramework sets (on below 4.6.2 and when absent).
 func (s *scan) app(w *system, h *iisconf.Host, a iisconf.App, clr string) appVerdict {
@@ -234,20 +235,22 @@ func (s *scan) app(w *system, h *iisconf.Host, a iisconf.App, clr string) appVer
 		fw = "framework"
 	}
 	cfgDir := w.root + "/windows/microsoft.net/" + fw + "/" + clr
-	var chain []string
-	chain = append(chain, cfgDir+"/config/machine.config", cfgDir+"/config/web.config")
-	if a.Path != "/" {
-		for _, b := range h.Apps {
-			if b.Site == a.Site && b.Path == "/" {
-				if d, ok := sysPath(w.root, b.PhysicalPath); ok {
-					chain = append(chain, d+"/web.config")
-				}
-			}
+	chain, why := configChain(w, h, a, cfgDir, appDir)
+	if why != "" {
+		return appVerdict{"unknown", label + ": " + why}
+	}
+	self := a.Site + "/" + a.Path
+	for _, lp := range h.Locations {
+		if covers(lp, self) {
+			return appVerdict{"unknown", label + ": applicationHost.config sets appSettings or httpRuntime in " + locName(lp) + ", which applies to this application and is not evaluated"}
 		}
 	}
-	chain = append(chain, appDir+"/web.config")
+	if h.MoreLocations {
+		return appVerdict{"unknown", label + ": applicationHost.config has more <location> elements setting appSettings or httpRuntime than were read"}
+	}
 	sw, tf := iisconf.Unset, ""
-	for i, p := range chain {
+	for i, c := range chain {
+		p := c.path
 		wc, state := s.webConfig(p)
 		switch {
 		case state == "absent":
@@ -258,6 +261,19 @@ func (s *scan) app(w *system, h *iisconf.Host, a iisconf.App, clr string) appVer
 			return appVerdict{"unknown", label + ": " + p + " takes appSettings from " + quote(wc.External) + ", which was not read"}
 		case wc.Bad != "":
 			return appVerdict{"unknown", label + ": " + p + " sets the switch to " + quote(wc.Bad)}
+		case wc.MoreLocated:
+			return appVerdict{"unknown", label + ": " + p + " has more <location> elements setting appSettings or httpRuntime than were read"}
+		case wc.NoInherit && i < len(chain)-1:
+			return appVerdict{"unknown", label + ": " + p + " sets appSettings or httpRuntime with inheritInChildApplications=\"false\", which is not evaluated for an application below it"}
+		}
+		for _, lp := range wc.Located {
+			full := lp
+			if c.url != "" {
+				full = c.url + "/" + lp
+			}
+			if covers(full, self) {
+				return appVerdict{"unknown", label + ": " + p + " sets appSettings or httpRuntime in " + locName(lp) + ", which applies to this application and is not evaluated"}
+			}
 		}
 		sw = iisconf.Merge(sw, wc)
 		if wc.TargetFramework != "" && i >= 1 {
@@ -313,4 +329,108 @@ func (s *scan) hasDir(lp string) bool {
 		}
 	}
 	return false
+}
+
+// confLevel is one configuration file an application inherits from. url
+// is the site and URL path of its directory ("Default Web Site//app"),
+// which a <location path> in it is relative to; "" for machine.config and
+// the root web.config, whose location paths name the site.
+type confLevel struct{ path, url string }
+
+// configChain lists the configuration files an application's settings
+// come from, parent first: machine.config, the root web.config, then the
+// web.config of each URL level from the site root down to the
+// application. A level is the directory IIS maps that URL to: the
+// deepest application, then virtual directory, at or above it, plus the
+// rest of the path. why is set when a level cannot be placed.
+func configChain(w *system, h *iisconf.Host, a iisconf.App, cfgDir, appDir string) ([]confLevel, string) {
+	chain := []confLevel{{cfgDir + "/config/machine.config", ""}, {cfgDir + "/config/web.config", ""}}
+	segs := splitURL(a.Path)
+	for i := 0; i < len(segs); i++ {
+		u := "/" + strings.Join(segs[:i], "/")
+		if h.Truncated {
+			return nil, "applicationHost.config lists more applications than were read, so the configuration of " + u + " above it is not known"
+		}
+		dir, why := urlDir(h, a.Site, u)
+		if why != "" {
+			return nil, why
+		}
+		d, ok := sysPath(w.root, dir)
+		if !ok {
+			return nil, "the directory of " + u + " (" + dir + "), whose web.config it inherits, is not on the drive scanned"
+		}
+		chain = append(chain, confLevel{d + "/web.config", a.Site + "/" + u})
+	}
+	return append(chain, confLevel{appDir + "/web.config", a.Site + "/" + a.Path}), ""
+}
+
+// urlDir maps a URL path of a site to its directory as written.
+func urlDir(h *iisconf.Host, site, u string) (string, string) {
+	var best *iisconf.App
+	for i := range h.Apps {
+		b := &h.Apps[i]
+		if strings.EqualFold(b.Site, site) && under(u, b.Path) && (best == nil || len(splitURL(b.Path)) > len(splitURL(best.Path))) {
+			best = b
+		}
+	}
+	if best == nil {
+		return "", "no application of the site holds " + u + ", whose web.config it inherits"
+	}
+	if best.MoreVirtualDirs {
+		return "", "application " + best.Site + best.Path + " lists more virtual directories than were read"
+	}
+	dir, at := best.PhysicalPath, splitURL(best.Path)
+	for _, vd := range best.VirtualDirs {
+		full := append(append([]string{}, splitURL(best.Path)...), splitURL(vd.Path)...)
+		if under(u, "/"+strings.Join(full, "/")) && len(full) > len(at) {
+			dir, at = vd.PhysicalPath, full
+		}
+	}
+	if rest := splitURL(u)[len(at):]; len(rest) > 0 {
+		dir = strings.TrimRight(dir, `\/`) + `\` + strings.Join(rest, `\`)
+	}
+	return dir, ""
+}
+
+// splitURL splits a URL path into lowered segments ("/" is none).
+func splitURL(p string) []string {
+	p = strings.Trim(strings.ToLower(strings.ReplaceAll(strings.TrimSpace(p), `\`, "/")), "/")
+	if p == "" {
+		return nil
+	}
+	var out []string
+	for _, x := range strings.Split(p, "/") {
+		if x != "" {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// under reports whether URL path u is p or below it.
+func under(u, p string) bool {
+	us, ps := splitURL(u), splitURL(p)
+	if len(ps) > len(us) {
+		return false
+	}
+	for i := range ps {
+		if us[i] != ps[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// covers reports whether a <location path> ("Site/url", "" for every
+// site) applies at an application's root: it names the application or a
+// URL level above it.
+func covers(loc, app string) bool {
+	return under(app, loc)
+}
+
+func locName(p string) string {
+	if p == "" {
+		return "a <location> without a path"
+	}
+	return "<location path=" + quote(p) + ">"
 }

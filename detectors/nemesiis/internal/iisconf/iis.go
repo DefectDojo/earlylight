@@ -21,6 +21,12 @@ type Host struct {
 	Apps         []App
 	// Truncated is set when the file lists more sites than are kept.
 	Truncated bool
+	// Locations lists the path of every <location> that sets appSettings
+	// or system.web's httpRuntime ("" for one with no path, or for those
+	// set outside any <location>). MoreLocations is set when there were
+	// more than MaxLocations.
+	Locations     []string
+	MoreLocations bool
 }
 
 // Filter is one ASP.NET ISAPI filter.
@@ -43,13 +49,31 @@ type App struct {
 	Site, Path, Pool string
 	// PhysicalPath is the root virtual directory's path as written.
 	PhysicalPath string
-	Bindings     []string
+	// VirtualDirs are the application's other virtual directories.
+	// MoreVirtualDirs is set when it lists more than MaxVirtualDirs.
+	VirtualDirs     []VirtualDir
+	MoreVirtualDirs bool
+	Bindings        []string
+}
+
+// VirtualDir is a virtual directory below an application's root: Path is
+// relative to the application ("/images"), PhysicalPath as written.
+type VirtualDir struct {
+	Path, PhysicalPath string
 }
 
 // Limits.
 const (
-	MaxApps = 512
+	MaxApps        = 512
+	MaxVirtualDirs = 64
+	MaxLocations   = 512
 )
+
+// setsLegacyInputs reports whether a configuration scope sets appSettings
+// or system.web's httpRuntime, which decide legacy path handling.
+func setsLegacyInputs(e *Element) bool {
+	return e.Child("appsettings") != nil || e.Path("system.web", "httpruntime") != nil
+}
 
 // ParseHost reads applicationHost.config.
 func ParseHost(data []byte) (*Host, error) {
@@ -119,14 +143,33 @@ func ParseHost(data []byte) (*Host, error) {
 						app.Pool = v
 					}
 					for _, vd := range a.Children {
-						if vd.Name == "virtualdirectory" && vd.Attrs["path"] == "/" {
+						switch {
+						case vd.Name != "virtualdirectory":
+						case vd.Attrs["path"] == "/":
 							app.PhysicalPath = vd.Attrs["physicalpath"]
+						case len(app.VirtualDirs) >= MaxVirtualDirs:
+							app.MoreVirtualDirs = true
+						default:
+							app.VirtualDirs = append(app.VirtualDirs, VirtualDir{Path: vd.Attrs["path"], PhysicalPath: vd.Attrs["physicalpath"]})
 						}
 					}
 					h.Apps = append(h.Apps, app)
 				}
 			}
 		}
+	}
+	if setsLegacyInputs(root) {
+		h.Locations = append(h.Locations, "")
+	}
+	for _, loc := range root.Children {
+		if loc.Name != "location" || !setsLegacyInputs(loc) {
+			continue
+		}
+		if len(h.Locations) >= MaxLocations {
+			h.MoreLocations = true
+			break
+		}
+		h.Locations = append(h.Locations, strings.TrimSpace(loc.Attrs["path"]))
 	}
 	if ws != nil {
 		if f := ws.Child("isapifilters"); f != nil {

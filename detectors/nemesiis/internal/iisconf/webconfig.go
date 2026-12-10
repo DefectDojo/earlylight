@@ -41,6 +41,16 @@ type WebConfig struct {
 	Reset bool
 	// Bad is a switch value that is neither true nor false.
 	Bad string
+	// Located lists the path of every <location> below this file's
+	// directory ("sub", or "Site/app" in machine.config and the root
+	// web.config) that sets appSettings or httpRuntime; they are not merged
+	// in. MoreLocated is set when there were more than MaxLocations.
+	Located     []string
+	MoreLocated bool
+	// NoInherit is set when appSettings or httpRuntime of this file sit in
+	// a <location> with inheritInChildApplications="false": they apply to
+	// this directory's application, not to applications below it.
+	NoInherit bool
 }
 
 // Merge applies a child configuration's switch over its parent's value:
@@ -112,8 +122,18 @@ func ParseWebConfig(data []byte) (*WebConfig, error) {
 		if loc.Name != "location" {
 			continue
 		}
-		if p := strings.TrimSpace(loc.Attrs["path"]); p == "" || p == "." {
+		p := strings.TrimSpace(loc.Attrs["path"])
+		switch {
+		case p == "" || p == ".":
 			apply(loc)
+			if v, _ := loc.Attr("inheritinchildapplications"); strings.EqualFold(strings.TrimSpace(v), "false") && setsLegacyInputs(loc) {
+				w.NoInherit = true
+			}
+		case !setsLegacyInputs(loc):
+		case len(w.Located) >= MaxLocations:
+			w.MoreLocated = true
+		default:
+			w.Located = append(w.Located, p)
 		}
 	}
 	return w, nil

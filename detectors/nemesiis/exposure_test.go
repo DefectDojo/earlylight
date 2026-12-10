@@ -66,3 +66,72 @@ func TestProducts(t *testing.T) {
 		t.Fatalf("%v", f.Facts)
 	}
 }
+
+// hostWith is appHost with more applications in the default site, and
+// more elements at the end of the configuration.
+func hostWith(apps, tail string) []byte {
+	h := strings.Replace(appHost, `<bindings>`, apps+`<bindings>`, 1)
+	return []byte(strings.Replace(h, `</configuration>`, tail+`</configuration>`, 1))
+}
+
+func sw(v string) string {
+	return `<appSettings><add key="` + switchK + `" value="` + v + `"/></appSettings>`
+}
+
+// Review follow-up F5: a nested application inherits the web.config of
+// every URL level above it (intermediate applications, virtual
+// directories and plain directories), and a <location> that applies to it
+// is not silently left out.
+func TestNestedExposure(t *testing.T) {
+	app := func(path, pool, dir, vdirs string) string {
+		return `<application path="` + path + `" applicationPool="` + pool + `"><virtualDirectory path="/" physicalPath="` + dir + `"/>` + vdirs + `</application>`
+	}
+	rootOff := cfg(sw("false"))
+	cases := []struct {
+		name     string
+		apps     string
+		tail     string
+		files    map[string][]byte
+		exposure string
+	}{
+		{"intermediate application turns it on", app("/a", "Classic", `C:\apps\a`, "") + app("/a/b", "DefaultAppPool", `C:\apps\b`, ""),
+			"", map[string][]byte{siteCfg: rootOff, "apps/a/web.config": cfg(sw("true"))}, "exposed"},
+		{"intermediate application, nothing set", app("/a", "Classic", `C:\apps\a`, "") + app("/a/b", "DefaultAppPool", `C:\apps\b`, ""),
+			"", map[string][]byte{siteCfg: rootOff}, "mitigated"},
+		{"plain directory below the site root", app("/x/b", "DefaultAppPool", `C:\apps\b`, ""),
+			"", map[string][]byte{siteCfg: rootOff, "inetpub/wwwroot/x/web.config": cfg(sw("true"))}, "exposed"},
+		{"virtual directory of the root application", app("/v/b", "DefaultAppPool", `C:\apps\b`, ""),
+			"", map[string][]byte{siteCfg: rootOff, "vd/web.config": cfg(sw("true")), "inetpub/wwwroot/v/web.config": cfg(sw("false"))}, "exposed"},
+		{"intermediate application on D:", app("/a", "Classic", `D:\apps\a`, "") + app("/a/b", "DefaultAppPool", `C:\apps\b`, ""),
+			"", map[string][]byte{siteCfg: rootOff}, "unknown"},
+		{"location in the site root's web.config", app("/a", "DefaultAppPool", `C:\apps\a`, ""),
+			"", map[string][]byte{siteCfg: cfg(sw("false") + `<location path="a">` + sw("true") + `</location>`)}, "unknown"},
+		{"location for another path", app("/a", "DefaultAppPool", `C:\apps\a`, ""),
+			"", map[string][]byte{siteCfg: cfg(sw("false") + `<location path="other">` + sw("true") + `</location>`)}, "mitigated"},
+		{"location in the root web.config", app("/a", "DefaultAppPool", `C:\apps\a`, ""),
+			"", map[string][]byte{siteCfg: rootOff, fw64 + "Config/web.config": cfg(`<location path="Default Web Site/a">` + sw("true") + `</location>`)}, "unknown"},
+		{"location in applicationHost.config", app("/a", "DefaultAppPool", `C:\apps\a`, ""),
+			`<location path="Default Web Site/a">` + sw("true") + `</location>`, map[string][]byte{siteCfg: rootOff}, "unknown"},
+		{"applicationHost.config location without appSettings", app("/a", "DefaultAppPool", `C:\apps\a`, ""),
+			`<location path="Default Web Site/a"><system.webServer/></location>`, map[string][]byte{siteCfg: rootOff}, "mitigated"},
+		{"site root setting not inherited", app("/a", "DefaultAppPool", `C:\apps\a`, ""),
+			"", map[string][]byte{siteCfg: cfg(`<location path="." inheritInChildApplications="false">` + sw("false") + `</location>`)}, "unknown"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			m := base("4.8.4805.0", "10.0.17763.1")
+			h := hostWith(c.apps, c.tail)
+			if strings.Contains(c.name, "virtual directory") {
+				h = []byte(strings.Replace(string(h), `physicalPath="%SystemDrive%\inetpub\wwwroot" />`, `physicalPath="%SystemDrive%\inetpub\wwwroot" /><virtualDirectory path="/v" physicalPath="C:\vd"/>`, 1))
+			}
+			m[ahc] = h
+			for p, b := range c.files {
+				m[p] = b
+			}
+			f := only(t, scanFS(t, m))
+			if f.Verdict != engine.Vulnerable || f.Facts["exposure"] != c.exposure {
+				t.Fatalf("verdict %s exposure %q: %s", f.Verdict, f.Facts["exposure"], f.Facts["applications"])
+			}
+		})
+	}
+}

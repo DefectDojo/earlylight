@@ -116,8 +116,41 @@ func TestSwitchMerge(t *testing.T) {
 	}
 	// A location for the root applies; one for a subpath does not.
 	w, _ := ParseWebConfig([]byte(`<configuration><location path="." inheritInChildApplications="false"><system.web><httpRuntime targetFramework="4.8"/></system.web></location><location path="sub"><appSettings><add key="` + key + `" value="true"/></appSettings></location></configuration>`))
-	if w.TargetFramework != "4.8" || w.Switch != Unset {
+	if w.TargetFramework != "4.8" || w.Switch != Unset || !w.NoInherit || len(w.Located) != 1 || w.Located[0] != "sub" {
 		t.Fatalf("%+v", w)
+	}
+}
+
+// Review follow-up F5: the readers keep what a nested application's
+// configuration chain needs: other virtual directories, and <location>
+// elements that set appSettings or httpRuntime.
+func TestLocationsAndVirtualDirs(t *testing.T) {
+	h, err := ParseHost([]byte(`<configuration><system.applicationHost><sites><site name="s"><application path="/"><virtualDirectory path="/" physicalPath="C:\s"/><virtualDirectory path="/v" physicalPath="C:\v"/></application></site></sites></system.applicationHost>` +
+		`<location path="s/a"><appSettings/></location><location path="s/b"><system.web><httpRuntime/></system.web></location><location path=""><system.webServer/></location></configuration>`))
+	if err != nil || len(h.Apps) != 1 || h.Apps[0].PhysicalPath != `C:\s` || len(h.Apps[0].VirtualDirs) != 1 || h.Apps[0].VirtualDirs[0] != (VirtualDir{"/v", `C:\v`}) {
+		t.Fatalf("%v %+v", err, h)
+	}
+	if strings.Join(h.Locations, ",") != "s/a,s/b" || h.MoreLocations {
+		t.Fatalf("%q", h.Locations)
+	}
+	many := func(n int, f func(int) string) string {
+		var b strings.Builder
+		for i := 0; i <= n; i++ {
+			b.WriteString(f(i))
+		}
+		return b.String()
+	}
+	vd := func(i int) string {
+		return `<virtualDirectory path="/v` + strings.Repeat("x", i%7) + `" physicalPath="C:\v"/>`
+	}
+	loc := func(int) string { return `<location path="s/a"><appSettings/></location>` }
+	h, err = ParseHost([]byte(`<configuration><system.applicationHost><sites><site name="s"><application path="/">` + many(MaxVirtualDirs, vd) + `</application></site></sites></system.applicationHost>` + many(MaxLocations, loc) + `</configuration>`))
+	if err != nil || !h.Apps[0].MoreVirtualDirs || len(h.Apps[0].VirtualDirs) != MaxVirtualDirs || !h.MoreLocations || len(h.Locations) != MaxLocations {
+		t.Fatalf("caps: %v %d %d", err, len(h.Apps[0].VirtualDirs), len(h.Locations))
+	}
+	w, err := ParseWebConfig([]byte(`<configuration>` + many(MaxLocations, loc) + `</configuration>`))
+	if err != nil || !w.MoreLocated || len(w.Located) != MaxLocations {
+		t.Fatalf("web.config cap: %v %d", err, len(w.Located))
 	}
 }
 
