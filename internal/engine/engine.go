@@ -199,6 +199,13 @@ type WorkingDirer interface {
 	WorkingDir() string
 }
 
+// OSVersioner is implemented by the TargetContext of an image: the
+// configuration's os.version ("10.0.17763.9623" for a Windows image, ""
+// when the configuration has none).
+type OSVersioner interface {
+	OSVersion() string
+}
+
 // SkipVisitor is implemented by a Scan whose verdicts must not rest on a
 // file's absence. Before Finish it is given every file and directory the
 // walk recorded as not scanned (unreadable, a directory that could not be

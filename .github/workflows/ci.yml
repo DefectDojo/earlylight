@@ -52,6 +52,9 @@ jobs:
           go test ./detectors/nginxh2/internal/ngx -run '^$' -fuzz '^FuzzVersions$' -fuzztime 15s
           go test ./detectors/nginxh2/internal/pkgdb -run '^$' -fuzz '^FuzzDatabases$' -fuzztime 15s
           go test ./detectors/nginxh2/internal/repo -run '^$' -fuzz '^FuzzScanText$' -fuzztime 20s
+          go test ./detectors/nemesiis/internal/pe -run '^$' -fuzz '^FuzzRead$' -fuzztime 20s
+          go test ./detectors/nemesiis/internal/iisconf -run '^$' -fuzz '^FuzzParse$' -fuzztime 30s
+          go test ./detectors/nemesiis/internal/repo -run '^$' -fuzz '^FuzzScanWebConfig$' -fuzztime 20s
           for f in FuzzParseDpkgStatus FuzzParseAPKInstalled FuzzParseHeaderBlob FuzzReadBDB FuzzReadNDB FuzzResolver; do
             go test ./detectors/php2shell/internal/pkgdb -run '^$' -fuzz "^$f\$" -fuzztime 15s
           done
