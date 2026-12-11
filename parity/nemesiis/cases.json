@@ -411,7 +411,7 @@
   "name": "repo-offline",
   "type": "repo",
   "dir": "repo",
-  "what": "scan repo --offline on parity/nemesiis/repo: dated, floating, frozen, ARG-driven and digest tags in Dockerfiles, Compose and Kubernetes; a servercore feature install; Ansible; web.config variants; a web project; an entity bomb",
+  "what": "scan repo --offline on parity/nemesiis/repo: dated, floating, frozen, ARG-driven and digest tags in Dockerfiles, Compose and Kubernetes; a servercore feature install; Ansible; web.config variants; a web project; an entity bomb; unresolved references (FROM ${BASE}, image: ${WEB_IMAGE}) reported as not checked, and one beside a Linux stage left quiet",
   "expect": [
    [
     "ansible/site.yml:7",
@@ -538,6 +538,18 @@
     "web-project",
     "unknown",
     ""
+   ],
+   [
+    "unresolved/Dockerfile:2",
+    "not-checked",
+    "unknown",
+    ""
+   ],
+   [
+    "unresolved/compose.yaml:3",
+    "not-checked",
+    "unknown",
+    ""
    ]
   ]
  },
@@ -638,6 +650,14 @@
    [
     "note",
     "webproj/Web.csproj:4"
+   ],
+   [
+    "not checked",
+    "unresolved/Dockerfile:2"
+   ],
+   [
+    "not checked",
+    "unresolved/compose.yaml:3"
    ]
   ]
  },
