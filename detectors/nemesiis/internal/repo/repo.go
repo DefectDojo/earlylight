@@ -68,6 +68,12 @@ type Result struct {
 	Skips     []Skip
 	Files     int
 	Truncated bool
+	// judged holds the lines (file, then line) where the scan resolved an
+	// image reference and judged it; unjudged every image reference it
+	// could not resolve, reported or not. Find reads them: a finding gone
+	// from a line the scan could not judge is not known to be fixed.
+	judged   map[string]map[int]bool
+	unjudged []Skip
 }
 
 // Options for a scan.
@@ -106,7 +112,7 @@ func Scan(ctx context.Context, root string, opts Options) (*Result, error) {
 	if !fi.IsDir() {
 		return nil, fmt.Errorf("%s is not a directory", root)
 	}
-	s := &scanner{root: root, opts: opts, res: &Result{}, bases: map[string]map[int]baseRef{}}
+	s := &scanner{root: root, opts: opts, res: &Result{judged: map[string]map[int]bool{}}, bases: map[string]map[int]baseRef{}}
 	s.images()
 	if err := s.walk(ctx); err != nil {
 		return nil, err
@@ -149,14 +155,35 @@ func couldBeWindows(text string) bool {
 var windowsHint = regexp.MustCompile("(?i)servercore|nanoserver|windows|powershell|dotnet/framework|aspnet|# *escape *= *`")
 
 // images judges every image reference refs finds.
+//
+// An image reference the scan cannot resolve (FROM ${BASE} with no default,
+// a Compose image: ${WEB_IMAGE}) is reported as not checked: it could be a
+// .NET Framework image. It is left out only when nothing in it or its file
+// points to Windows and the file names a concrete image that is not
+// Windows, so a Linux-only Dockerfile, Compose or CI file stays quiet. A
+// file-level skip (a file that does not parse, a Helm template) is reported
+// only when it or its file points to Windows.
 func (s *scanner) images() {
 	rs, skips, err := refs.Scan(s.root, refs.Options{Overlay: s.opts.Overlay, MaxFileSize: maxFileSize})
 	if err != nil {
 		s.skip(".", 0, "image references could not be listed: "+err.Error())
 		return
 	}
+	// linux holds the files that name a resolved image with no Windows
+	// word in it.
+	linux := map[string]bool{}
+	for _, r := range rs {
+		if s.res.judged[r.File] == nil {
+			s.res.judged[r.File] = map[int]bool{}
+		}
+		s.res.judged[r.File][r.Line] = true
+		if !couldBeWindows(r.Image) {
+			linux[r.File] = true
+		}
+	}
 	hinted := map[string]bool{}
 	for _, sk := range skips {
+		s.res.unjudged = append(s.res.unjudged, Skip{File: sk.File, Line: sk.Line, Reason: refs.CleanText(sk.Reason, 500)})
 		if !couldBeWindows(sk.Text) {
 			b, seen := hinted[sk.File]
 			if !seen {
@@ -164,7 +191,7 @@ func (s *scanner) images() {
 				b = err == nil && windowsHint.Match(data)
 				hinted[sk.File] = b
 			}
-			if !b {
+			if !b && (sk.Line == 0 || linux[sk.File]) {
 				continue
 			}
 		}

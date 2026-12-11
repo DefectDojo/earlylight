@@ -1,0 +1,5 @@
+FROM golang:1.22 AS build
+RUN go build -o /out/app ./...
+ARG BASE
+FROM ${BASE}
+COPY --from=build /out/app /app

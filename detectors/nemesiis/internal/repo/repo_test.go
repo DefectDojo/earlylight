@@ -317,11 +317,174 @@ func FuzzScanWebConfig(f *testing.F) {
 	})
 }
 
-func TestUnresolvedOnlyWhenWindows(t *testing.T) {
-	res := scan(t, map[string]string{"linux/Dockerfile": "ARG BASE\nFROM ${BASE}\nRUN apk add curl\n"})
-	if len(res.Findings) != 0 {
-		t.Fatalf("a Linux Dockerfile reported: %+v", res.Findings)
+// An image reference the scan cannot resolve is not checked, so it is
+// reported, unless its file names a concrete image that is not Windows.
+func TestUnresolved(t *testing.T) {
+	for name, c := range map[string]struct {
+		file, text string
+		line       int
+	}{
+		"dockerfile-arg":   {"svc/Dockerfile", "ARG BASE\nFROM ${BASE}\nRUN echo hi\n", 2},
+		"dockerfile-apk":   {"linux/Dockerfile", "ARG BASE\nFROM ${BASE}\nRUN apk add curl\n", 2},
+		"compose-variable": {"compose.yaml", "services:\n  web:\n    image: ${WEB_IMAGE}\n    ports: [\"80:80\"]\n", 3},
+		"windows-hint":     {"win/Dockerfile", "# escape=`\nFROM golang:1.22 AS build\nARG BASE\nFROM ${BASE}\nRUN powershell -Command Get-Date\n", 4},
+	} {
+		t.Run(name, func(t *testing.T) {
+			res := scan(t, map[string]string{c.file: c.text})
+			f := one(t, res, repo.RuleNotChecked)
+			if f.File != c.file || f.Line != c.line || f.Status != knowledge.Unknown || f.Level != "note" {
+				t.Fatalf("got %+v", f)
+			}
+		})
 	}
-	res = scan(t, map[string]string{"win/Dockerfile": "# escape=`\nARG BASE\nFROM ${BASE}\nRUN powershell -Command Get-Date\n"})
-	one(t, res, repo.RuleNotChecked)
+	for name, text := range map[string]string{
+		"dockerfile-linux-stage": "FROM golang:1.22 AS build\nRUN go build ./...\nARG BASE\nFROM ${BASE}\nCOPY --from=build /app /app\n",
+		"compose-linux-service":  "services:\n  db:\n    image: postgres:16\n  web:\n    image: ${WEB_IMAGE}\n",
+		"linux-only":             "FROM alpine:3.20\nRUN apk add curl\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			file := "Dockerfile"
+			if strings.HasPrefix(name, "compose") {
+				file = "compose.yaml"
+			}
+			if res := scan(t, map[string]string{file: text}); len(res.Findings) != 0 {
+				t.Fatalf("a Linux file reported: %+v", res.Findings)
+			}
+		})
+	}
+}
+
+func find(t *testing.T, dir, file string, line int, rule, message string) (*repo.Finding, bool, error) {
+	t.Helper()
+	return repo.Find(context.Background(), dir, file, line, rule, message, repo.Options{})
+}
+
+func wantRescan(t *testing.T, f *repo.Finding, gone bool, err error) {
+	t.Helper()
+	var d *repo.Declined
+	if gone || f != nil || !errors.As(err, &d) || !strings.Contains(d.Reason, "rescan to confirm") {
+		t.Fatalf("want rescan to confirm, got %+v, gone %v, %v", f, gone, err)
+	}
+}
+
+// A finding gone from a line the scan could not judge is not fixed.
+func TestFindUnjudgedLine(t *testing.T) {
+	pinned := fw + "aspnet:4.8-20261013-windowsservercore-ltsc2019"
+	for name, c := range map[string]struct {
+		file, before, after string
+	}{
+		// FROM ${BASE} in a file with a Linux stage: no finding at all.
+		"dockerfile-arg-quiet": {"Dockerfile",
+			"ARG BASE\nFROM golang:1.22 AS build\nFROM " + pinned + "\n",
+			"ARG BASE\nFROM golang:1.22 AS build\nFROM ${BASE}\n"},
+		// FROM ${BASE} alone: a not-checked note on the line.
+		"dockerfile-arg-noted": {"Dockerfile",
+			"ARG BASE\nFROM " + pinned + "\n",
+			"ARG BASE\nFROM ${BASE}\n"},
+		"compose-variable": {"compose.yaml",
+			"services:\n  db:\n    image: postgres:16\n  web:\n    image: " + pinned + "\n",
+			"services:\n  db:\n    image: postgres:16\n  web:\n    image: ${WEB_IMAGE}\n"},
+		// The pin moved down and became unresolved; its old line holds
+		// no image.
+		"moved": {"Dockerfile",
+			"FROM golang:1.22 AS build\nFROM " + pinned + "\nRUN echo hi\n",
+			"FROM golang:1.22 AS build\nRUN echo hi\nARG BASE\nFROM ${BASE}\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := tree(t, map[string]string{c.file: c.before})
+			res, err := repo.Scan(context.Background(), dir, repo.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			pin := one(t, res, repo.RuleImage)
+			if g, gone, err := find(t, dir, c.file, pin.Line, pin.Rule, pin.Message); err != nil || gone || g == nil || g.Line != pin.Line {
+				t.Fatalf("before the edit: %+v, gone %v, %v", g, gone, err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, c.file), []byte(c.after), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			g, gone, err := find(t, dir, c.file, pin.Line, pin.Rule, pin.Message)
+			wantRescan(t, g, gone, err)
+			g, gone, err = find(t, dir, c.file, pin.Line, pin.Rule, "")
+			wantRescan(t, g, gone, err)
+		})
+	}
+}
+
+func TestFindGone(t *testing.T) {
+	pinned := fw + "aspnet:4.8-20261013-windowsservercore-ltsc2019"
+	dir := tree(t, map[string]string{
+		"a/Dockerfile": "FROM golang:1.22 AS build\nFROM " + pinned + "\n",
+		"b/Dockerfile": "FROM " + pinned + "\n",
+		"c/Dockerfile": "FROM " + pinned + "\nARG BASE\nFROM ${BASE} AS other\n",
+	})
+	// Replaced by a resolved image: the line was judged.
+	if err := os.WriteFile(filepath.Join(dir, "a/Dockerfile"), []byte("FROM golang:1.22 AS build\nFROM mcr.microsoft.com/dotnet/aspnet:8.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if g, gone, err := find(t, dir, "a/Dockerfile", 2, repo.RuleImage, ""); err != nil || !gone || g != nil {
+		t.Fatalf("replaced: %+v, gone %v, %v", g, gone, err)
+	}
+	// Deleted.
+	if err := os.Remove(filepath.Join(dir, "b/Dockerfile")); err != nil {
+		t.Fatal(err)
+	}
+	if g, gone, err := find(t, dir, "./b/Dockerfile", 1, repo.RuleImage, ""); err != nil || !gone || g != nil {
+		t.Fatalf("deleted: %+v, gone %v, %v", g, gone, err)
+	}
+	// Still there: an unresolved reference on another line does not
+	// hide it.
+	g, gone, err := find(t, dir, "c/Dockerfile", 1, repo.RuleImage, "")
+	if err != nil || gone || g == nil || g.Line != 1 {
+		t.Fatalf("still there: %+v, gone %v, %v", g, gone, err)
+	}
+	// The line replaced by a resolved image, an unresolved reference
+	// elsewhere: the line was judged, so the pin is gone from it.
+	if err := os.WriteFile(filepath.Join(dir, "c/Dockerfile"), []byte("FROM alpine:3.20\nARG BASE\nFROM ${BASE} AS other\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if g, gone, err := find(t, dir, "c/Dockerfile", 1, repo.RuleImage, ""); err != nil || !gone || g != nil {
+		t.Fatalf("replaced beside an unresolved reference: %+v, gone %v, %v", g, gone, err)
+	}
+	// A not-checked finding was never judged, so never fixed.
+	g, gone, err = find(t, dir, "c/Dockerfile", 3, repo.RuleNotChecked, "")
+	wantRescan(t, g, gone, err)
+}
+
+// FuzzScanRepo scans a Dockerfile and a Compose file and checks Find on
+// what it reports: every finding is found again, and an image pin on a
+// line the scan could not judge is never gone.
+func FuzzScanRepo(f *testing.F) {
+	f.Add("ARG BASE\nFROM ${BASE}\nRUN echo hi\n", "services:\n  web:\n    image: ${WEB_IMAGE}\n")
+	f.Add("FROM golang:1.22 AS build\nARG BASE\nFROM ${BASE}\n", "services:\n  db:\n    image: postgres:16\n  web:\n    image: ${WEB_IMAGE}\n")
+	f.Add("FROM "+fw+"aspnet:4.8-20261013-windowsservercore-ltsc2019\nRUN powershell Install-WindowsFeature Web-Asp-Net45\n", "services:\n  web:\n    image: "+fw+"aspnet:4.8\n")
+	f.Fuzz(func(t *testing.T, dockerfile, compose string) {
+		dir := t.TempDir()
+		for name, s := range map[string]string{"Dockerfile": dockerfile, "compose.yaml": compose} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(s), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		res, err := repo.Scan(context.Background(), dir, repo.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Findings) > 8 {
+			res.Findings = res.Findings[:8]
+		}
+		for _, x := range res.Findings {
+			g, gone, err := find(t, dir, x.File, x.Line, x.Rule, x.Message)
+			if gone {
+				t.Fatalf("%s:%d %s reads as gone right after the scan found it", x.File, x.Line, x.Rule)
+			}
+			if x.Rule != repo.RuleNotChecked && (err != nil || g == nil) {
+				t.Fatalf("%s:%d %s not found again: %v", x.File, x.Line, x.Rule, err)
+			}
+			if x.Rule == repo.RuleNotChecked && x.Line > 0 {
+				if _, gone, _ := find(t, dir, x.File, x.Line, repo.RuleImage, ""); gone {
+					t.Fatalf("an image pin on not-checked line %s:%d reads as gone", x.File, x.Line)
+				}
+			}
+		}
+	})
 }
